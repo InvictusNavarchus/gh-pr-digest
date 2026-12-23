@@ -17,8 +17,10 @@ them, and how to write the changelog entries that become the release notes.
    ```
 
    cargo-release is dry-run by default and has no interactive prompts. The
-   preview shows the version bump and the changelog rollover, and fails if the
-   Unreleased section is empty.
+   preview shows the version bump and the changelog rollover. It fails if the
+   Unreleased section is empty or CI has not passed for the current commit, so
+   push first and wait for the CI workflow. Checking CI needs network access and
+   a logged-in `gh`.
 3. **Perform it:**
 
    ```bash
@@ -40,6 +42,15 @@ the tag.
 Releases are cut from `master` with a clean working tree; cargo-release
 refuses otherwise.
 
+Rust is pinned in [`rust-toolchain.toml`](../rust-toolchain.toml) so a new stable
+release cannot change results between a local run and GitHub. Upgrade it as its
+own change.
+
+Run `bash scripts/validate.sh` for the complete checks: formatting, Clippy, tests,
+and isolated installer tests. CI runs the same script on pull requests and pushes
+to `master`, the release hook runs it before tagging, and the release workflow
+runs it before building.
+
 ## 2. What happens behind the steps
 
 ### The changelog rolls over inside the release commit
@@ -57,24 +68,33 @@ nothing is ever replaced.
 
 ### An empty section blocks the release
 
-A `pre-release-hook` runs
-[`scripts/release-notes.sh`](../scripts/release-notes.sh) on the section being
-released and aborts if it has no entries. The check runs before the tag
+The `pre-release-hook`, [`scripts/pre-release.sh`](../scripts/pre-release.sh),
+runs [`scripts/release-notes.sh`](../scripts/release-notes.sh) on the section
+being released and aborts if it has no entries. The check runs before the tag
 exists, where adding the missing entry is cheap; after the tag is pushed,
 fixing it means deleting and re-pushing the tag.
+
+### Missing CI blocks the release
+
+The same hook asks GitHub for a successful `ci.yml` run on `master` for `HEAD`.
+Unpushed commits, a run still in progress, and a failed run all stop the release
+before the commit and tag exist. The version bump commit is created afterwards,
+so it has no CI result yet; the release workflow validates it.
 
 ### The workflow publishes last
 
 On a pushed `v*` tag, the workflow:
 
-1. verifies the tag matches the Cargo version and runs `cargo test --locked`;
+1. verifies the tag matches the Cargo version and runs the shared validation;
 2. builds all five targets — Linux (musl) and macOS on amd64 and arm64, and
-   Windows on amd64 — each as a bare binary named for its `<os>-<arch>`;
+   Windows on amd64 — each as a bare binary named for its `<os>-<arch>`. A Linux
+   binary that is not static fails the build;
 3. writes one `checksums.txt` covering all of them;
 4. extracts that version's section from `CHANGELOG.md` as the notes, failing if
    it is empty;
 5. creates the release **as a draft** with every binary attached;
-6. makes it public.
+6. makes it public, marked as a prerelease if the version has a suffix such as
+   `-rc.1`, so the installers never pick it as the latest release.
 
 The build matrix waits for validation. A manually pushed tag cannot bypass the
 version check or test suite. Manual workflow runs perform validation and builds
@@ -192,12 +212,12 @@ digest is read for.
   matches. Mentions of `Unreleased` or `ReleaseDate` in prose are safe.
 - **Dates are UTC.** Depending on the time of day, a release can carry a date
   one day off from your local calendar.
-- **`-x` refused an empty section.** The version bump and changelog rollover
+- **The hook refused an `-x` release.** The version bump and changelog rollover
   were already written when the hook ran, so `Cargo.toml`, `Cargo.lock` and
   `CHANGELOG.md` are left modified. Nothing was committed or tagged; discard
-  them with `git restore Cargo.toml Cargo.lock CHANGELOG.md`, add the entry,
-  and run again. Previewing first avoids this — the dry run catches the empty
-  section without writing anything.
+  them with `git restore Cargo.toml Cargo.lock CHANGELOG.md`, fix the
+  cause, and run again. Previewing first avoids this — the dry run makes the same
+  checks without writing anything.
 - **Tag signing failed** (`error: unable to sign the tag`). The
   `chore(release)` commit has been made but not tagged or pushed. Undo it with
   `git reset --hard HEAD~1`, make your signing key available, and run again.

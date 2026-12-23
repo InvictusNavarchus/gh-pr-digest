@@ -25,6 +25,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 env:
   CARGO_TERM_COLOR: always
 
@@ -32,10 +36,14 @@ jobs:
   validate:
     name: Validate source
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install --no-self-update
 
       - name: Verify package version
         run: |
@@ -45,11 +53,8 @@ jobs:
             exit 1
           fi
 
-      - name: Test
-        run: cargo test --locked
-
-      - name: Test installation
-        run: python3 tests/install.py
+      - name: Validate
+        run: bash scripts/validate.sh
 
   build:
     needs: validate
@@ -74,12 +79,17 @@ jobs:
           - { runner: windows-2022,  target: x86_64-pc-windows-msvc,     asset: windows-amd64.exe, cross: false }
 
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@v7
         with:
-          targets: ${{ matrix.target }}
+          persist-credentials: false
+
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install --no-self-update
+
+      - name: Add the build target
+        run: rustup target add ${{ matrix.target }}
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -90,7 +100,7 @@ jobs:
       - uses: taiki-e/install-action@v2
         if: matrix.cross
         with:
-          tool: cross
+          tool: cross@0.2.5
 
       - name: Build
         shell: bash
@@ -99,6 +109,19 @@ jobs:
             cross build --release --locked --target "${{ matrix.target }}"
           else
             cargo build --release --locked --target "${{ matrix.target }}"
+          fi
+
+      # Linux builds promise to run without a particular glibc version.
+      - name: Verify the binary is static
+        if: matrix.cross
+        env:
+          BIN: target/${{ matrix.target }}/release/gh-pr-digest
+        run: |
+          readelf -l "$BIN" > "$RUNNER_TEMP/segments.txt"
+          readelf -d "$BIN" > "$RUNNER_TEMP/dynamic.txt"
+          if grep -q INTERP "$RUNNER_TEMP/segments.txt" || grep -q '(NEEDED)' "$RUNNER_TEMP/dynamic.txt"; then
+            echo "::error::$BIN needs a dynamic loader or shared libraries."
+            exit 1
           fi
 
       - name: Stage the asset
@@ -111,10 +134,11 @@ jobs:
 
           mkdir -p dist
           # The name and tag in front of the platform suffix are for humans
-          # reading the release page; only the suffix is load-bearing.
-          cp "$binary" "dist/gh-pr-digest_${GITHUB_REF_NAME}_${{ matrix.asset }}"
+          # reading the release page; only the suffix is load-bearing. Rehearsals
+          # use the branch name, which may contain slashes.
+          cp "$binary" "dist/gh-pr-digest_${GITHUB_REF_NAME//\//-}_${{ matrix.asset }}"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.asset }}
           path: dist/*
@@ -129,10 +153,13 @@ jobs:
     # after the binaries have been proven to build.
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
@@ -159,6 +186,12 @@ jobs:
         run: |
           tag="${GITHUB_REF_NAME}"
 
+          # A prerelease must not become the latest release, which both
+          # installers use. Build metadata after "+" may contain hyphens; it is
+          # not a prerelease.
+          prerelease=false
+          case "${tag%%+*}" in *-*) prerelease=true ;; esac
+
           if gh release view "$tag" >/dev/null 2>&1; then
             if [ "$(gh release view "$tag" --json isDraft --jq .isDraft)" != "true" ]; then
               echo "::error::$tag was published before this workflow attached its binaries; anyone who installed in between hit a release with no assets. Releases are published from here, not from the web UI."
@@ -166,12 +199,13 @@ jobs:
             fi
             # A draft left behind by an earlier run of this workflow that failed
             # partway, now being re-run: take it over.
-            gh release edit "$tag" --notes-file notes.md
+            gh release edit "$tag" --notes-file notes.md --prerelease="$prerelease"
           else
             gh release create "$tag" \
               --draft \
               --title "$tag" \
               --notes-file notes.md \
+              --prerelease="$prerelease" \
               --verify-tag
           fi
 
