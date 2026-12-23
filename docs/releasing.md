@@ -87,12 +87,14 @@ On a pushed `v*` tag, the workflow:
 
 1. verifies the tag matches the Cargo version and runs the shared validation;
 2. builds all five targets — Linux (musl) and macOS on amd64 and arm64, and
-   Windows on amd64 — each as a bare binary named for its `<os>-<arch>`;
+   Windows on amd64 — each as a bare binary named for its `<os>-<arch>`. A Linux
+   binary that is not static fails the build;
 3. writes one `checksums.txt` covering all of them;
 4. extracts that version's section from `CHANGELOG.md` as the notes, failing if
    it is empty;
 5. creates the release **as a draft** with every binary attached;
-6. makes it public.
+6. makes it public, marked as a prerelease if the version has a suffix such as
+   `-rc.1`, so the installers never pick it as the latest release.
 
 The build matrix waits for validation. A manually pushed tag cannot bypass the
 version check or test suite. Manual workflow runs perform validation and builds

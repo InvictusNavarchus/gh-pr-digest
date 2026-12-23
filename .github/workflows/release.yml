@@ -33,7 +33,7 @@ jobs:
     name: Validate source
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install --no-self-update
@@ -73,7 +73,7 @@ jobs:
 
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install --no-self-update
@@ -101,6 +101,19 @@ jobs:
             cargo build --release --locked --target "${{ matrix.target }}"
           fi
 
+      # Linux builds promise to run without a particular glibc version.
+      - name: Verify the binary is static
+        if: matrix.cross
+        env:
+          BIN: target/${{ matrix.target }}/release/gh-pr-digest
+        run: |
+          readelf -l "$BIN" > "$RUNNER_TEMP/segments.txt"
+          readelf -d "$BIN" > "$RUNNER_TEMP/dynamic.txt"
+          if grep -q INTERP "$RUNNER_TEMP/segments.txt" || grep -q '(NEEDED)' "$RUNNER_TEMP/dynamic.txt"; then
+            echo "::error::$BIN needs a dynamic loader or shared libraries."
+            exit 1
+          fi
+
       - name: Stage the asset
         shell: bash
         run: |
@@ -114,7 +127,7 @@ jobs:
           # reading the release page; only the suffix is load-bearing.
           cp "$binary" "dist/gh-pr-digest_${GITHUB_REF_NAME}_${{ matrix.asset }}"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.asset }}
           path: dist/*
@@ -130,9 +143,9 @@ jobs:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
@@ -159,6 +172,12 @@ jobs:
         run: |
           tag="${GITHUB_REF_NAME}"
 
+          # A prerelease must not become the latest release, which both
+          # installers use. Build metadata after "+" may contain hyphens; it is
+          # not a prerelease.
+          prerelease=false
+          case "${tag%%+*}" in *-*) prerelease=true ;; esac
+
           if gh release view "$tag" >/dev/null 2>&1; then
             if [ "$(gh release view "$tag" --json isDraft --jq .isDraft)" != "true" ]; then
               echo "::error::$tag was published before this workflow attached its binaries; anyone who installed in between hit a release with no assets. Releases are published from here, not from the web UI."
@@ -166,12 +185,13 @@ jobs:
             fi
             # A draft left behind by an earlier run of this workflow that failed
             # partway, now being re-run: take it over.
-            gh release edit "$tag" --notes-file notes.md
+            gh release edit "$tag" --notes-file notes.md --prerelease="$prerelease"
           else
             gh release create "$tag" \
               --draft \
               --title "$tag" \
               --notes-file notes.md \
+              --prerelease="$prerelease" \
               --verify-tag
           fi
 
