@@ -1,18 +1,26 @@
 name: CI
 
+# No path filters: scripts/pre-release.sh requires a successful run for the
+# exact commit being released, including docs-only commits.
 on:
   push:
     branches: [master]
   pull_request:
+
+permissions:
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install --no-self-update
