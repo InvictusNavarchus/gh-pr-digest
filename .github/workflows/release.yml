@@ -46,11 +46,8 @@ jobs:
             exit 1
           fi
 
-      - name: Test
-        run: cargo test --locked
-
-      - name: Test installation
-        run: python3 tests/install.py
+      - name: Validate
+        run: bash scripts/validate.sh
 
   build:
     needs: validate

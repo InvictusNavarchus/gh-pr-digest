@@ -44,6 +44,10 @@ Rust is pinned in [`rust-toolchain.toml`](../rust-toolchain.toml) so a new stabl
 release cannot change results between a local run and GitHub. Upgrade it as its
 own change.
 
+Run `bash scripts/validate.sh` for the complete checks: formatting, Clippy, tests,
+and isolated installer tests. CI runs the same script on pull requests and pushes
+to `master`, and the release workflow runs it before building.
+
 ## 2. What happens behind the steps
 
 ### The changelog rolls over inside the release commit
@@ -71,7 +75,7 @@ fixing it means deleting and re-pushing the tag.
 
 On a pushed `v*` tag, the workflow:
 
-1. verifies the tag matches the Cargo version and runs `cargo test --locked`;
+1. verifies the tag matches the Cargo version and runs the shared validation;
 2. builds all five targets — Linux (musl) and macOS on amd64 and arm64, and
    Windows on amd64 — each as a bare binary named for its `<os>-<arch>`;
 3. writes one `checksums.txt` covering all of them;

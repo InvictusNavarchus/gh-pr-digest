@@ -19,14 +19,5 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      - name: Format
-        run: cargo fmt --check
-
-      - name: Lint
-        run: cargo clippy --all-targets -- -D warnings
-
-      - name: Test
-        run: cargo test
-
-      - name: Test installation
-        run: python3 tests/install.py
+      - name: Validate
+        run: bash scripts/validate.sh
