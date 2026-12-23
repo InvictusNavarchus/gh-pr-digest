@@ -124,8 +124,9 @@ jobs:
 
           mkdir -p dist
           # The name and tag in front of the platform suffix are for humans
-          # reading the release page; only the suffix is load-bearing.
-          cp "$binary" "dist/gh-pr-digest_${GITHUB_REF_NAME}_${{ matrix.asset }}"
+          # reading the release page; only the suffix is load-bearing. Rehearsals
+          # use the branch name, which may contain slashes.
+          cp "$binary" "dist/gh-pr-digest_${GITHUB_REF_NAME//\//-}_${{ matrix.asset }}"
 
       - uses: actions/upload-artifact@v7
         with:
