@@ -90,7 +90,7 @@ jobs:
       - uses: taiki-e/install-action@v2
         if: matrix.cross
         with:
-          tool: cross
+          tool: cross@0.2.5
 
       - name: Build
         shell: bash
