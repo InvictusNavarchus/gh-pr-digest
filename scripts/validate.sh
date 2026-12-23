@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# The only list of checks, shared by ci.yml and release.yml. It must not modify
-# tracked files: cargo-release would commit the changes as part of a release.
+# The only list of checks, shared by the pre-release hook, ci.yml, and
+# release.yml. It must not modify tracked files: cargo-release would commit the
+# changes as part of a release.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
