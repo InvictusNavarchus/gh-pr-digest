@@ -40,6 +40,10 @@ the tag.
 Releases are cut from `master` with a clean working tree; cargo-release
 refuses otherwise.
 
+Rust is pinned in [`rust-toolchain.toml`](../rust-toolchain.toml) so a new stable
+release cannot change results between a local run and GitHub. Upgrade it as its
+own change.
+
 ## 2. What happens behind the steps
 
 ### The changelog rolls over inside the release commit
